@@ -1,4 +1,4 @@
-use super::{Client, Param};
+use super::{AadTokenSource, Client, Param};
 use crate::errors::Error::PoolError;
 use crate::errors::Result;
 use async_mutex::Mutex as AsyncMutex;
@@ -34,6 +34,7 @@ pub(crate) use pooledconnection::PooledConnection;
 
 pub(crate) struct Pool {
     ado_connection_string: String,
+    tokens: Option<AadTokenSource>,
     slots: Vec<Mutex<Slot>>,
     round_robin_next: Mutex<usize>,
     tx: Sender<(TiberiusConn, ConnectionStatus)>,
@@ -41,7 +42,7 @@ pub(crate) struct Pool {
 
 impl Pool {
     /// Create a new connection pool
-    pub fn new(ado: impl Into<String>) -> Arc<Self> {
+    pub fn new(ado: impl Into<String>, tokens: Option<AadTokenSource>) -> Arc<Self> {
         let size = 10;
         let mut slots = Vec::with_capacity(size);
         for _ in 0..size {
@@ -52,6 +53,7 @@ impl Pool {
 
         let me = Arc::new(Self {
             ado_connection_string: ado.into(),
+            tokens,
             slots,
             round_robin_next: Mutex::new(0),
             tx,
@@ -74,7 +76,8 @@ impl Pool {
 
         loop {
             let cs = self.ado_connection_string.as_str();
-            let checked_out = try_checkout(slot_index, &self.slots, cs).await?;
+            let checked_out =
+                try_checkout(slot_index, &self.slots, cs, self.tokens.as_ref()).await?;
 
             if let Some(tiberius_conn) = checked_out {
                 // save off the next slot to use
@@ -122,6 +125,7 @@ async fn try_checkout(
     index: usize,
     slots: &[Mutex<Slot>],
     ado: &str,
+    tokens: Option<&AadTokenSource>,
 ) -> Result<Option<TiberiusConn>> {
     // lock the mutex and do the checking out part.
     let slot: Slot = {
@@ -151,14 +155,14 @@ async fn try_checkout(
         None => {
             // build a new connection
             log::debug!("MSSQL POOL adding Connection");
-            let new_conn = build_connection(ado).await?;
+            let new_conn = build_connection(ado, tokens).await?;
             Ok(Some(new_conn))
         }
         Some(mut conn) => {
             // make sure the connection isn't dead
             if conn.execute("SELECT 1", &[]).await.is_err() {
                 log::debug!("MSSQL POOL rebuild Connection");
-                let new_conn = build_connection(ado).await?;
+                let new_conn = build_connection(ado, tokens).await?;
                 Ok(Some(new_conn))
             } else {
                 Ok(Some(conn))
@@ -167,10 +171,17 @@ async fn try_checkout(
     }
 }
 
-async fn build_connection(ado: &str) -> Result<TiberiusConn> {
-    let config = tiberius::Config::from_ado_string(ado)?;
-
+async fn build_connection(ado: &str, tokens: Option<&AadTokenSource>) -> Result<TiberiusConn> {
     use crate::errors::Error;
+
+    let mut config = tiberius::Config::from_ado_string(ado)?;
+    if let Some(tokens) = tokens {
+        let token = tokens()
+            .await
+            .map_err(|err| Error::AadToken(err.to_string()))?;
+        config.authentication(tiberius::AuthMethod::aad_token(token));
+    }
+
     use tiberius::Client;
     use tokio::net::TcpStream;
     use tokio_util::compat::TokioAsyncWriteCompatExt;
@@ -283,4 +294,23 @@ async fn pool_return_inner(
         //
     });
     Ok(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::errors::Error;
+
+    #[tokio::test]
+    async fn a_failing_token_source_is_reported_before_connecting() {
+        let tokens: AadTokenSource = Arc::new(|| Box::pin(async { Err("no token".into()) }));
+
+        let result = build_connection("Server=tcp:127.0.0.1,1;Database=db", Some(&tokens)).await;
+
+        match result {
+            Err(Error::AadToken(message)) => assert_eq!(message, "no token"),
+            Err(other) => panic!("expected Error::AadToken, got {other}"),
+            Ok(_) => panic!("expected Error::AadToken, got a connection"),
+        }
+    }
 }

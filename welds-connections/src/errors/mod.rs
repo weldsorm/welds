@@ -10,6 +10,8 @@ pub enum Error {
     TiberiusConnPool(std::io::Error),
     #[cfg(feature = "mssql")]
     Tiberius(tiberius::error::Error),
+    #[cfg(feature = "mssql")]
+    AadToken(String),
     #[cfg(feature = "sqlite-sync")]
     Rusqlite(rusqlite::Error),
     InvalidDatabaseUrl,
@@ -34,6 +36,8 @@ impl Display for Error {
             Error::TiberiusConnPool(err) => err.to_string(),
             #[cfg(feature = "mssql")]
             Error::Tiberius(err) => err.to_string(),
+            #[cfg(feature = "mssql")]
+            Error::AadToken(err) => format!("no Entra ID token for the database: {err}"),
             Error::InvalidDatabaseUrl => "Invalid database URL. If your connection string is valid, make sure the feature for your database type is enabled".to_string(),
             Error::PoolError => "the MSSQL connection pool has a locked mutex".to_string(),
             Error::RowNowFound => "Row not found".to_string(),

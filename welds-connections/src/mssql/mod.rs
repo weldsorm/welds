@@ -39,7 +39,26 @@ impl TransactStart for MssqlClient {
 }
 
 pub async fn connect(cs: &str) -> Result<MssqlClient> {
-    let pool = Pool::new(cs);
+    let pool = Pool::new(cs, None);
+    Ok(MssqlClient { pool })
+}
+
+/// Supplies an Entra ID (Azure AD) access token for the database (resource
+/// `https://database.windows.net/`). Called for every new connection, so it
+/// should return a cached token that it refreshes before expiry.
+pub type AadTokenSource = Arc<
+    dyn Fn() -> futures::future::BoxFuture<
+            'static,
+            std::result::Result<String, Box<dyn std::error::Error + Send + Sync>>,
+        > + Send
+        + Sync,
+>;
+
+/// Like [`connect`], but every connection authenticates with a token from
+/// `tokens` instead of the credentials in the connection string (which must
+/// not carry any).
+pub async fn connect_with_aad_token(cs: &str, tokens: AadTokenSource) -> Result<MssqlClient> {
+    let pool = Pool::new(cs, Some(tokens));
     Ok(MssqlClient { pool })
 }
 

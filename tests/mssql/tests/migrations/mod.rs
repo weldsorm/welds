@@ -16,6 +16,7 @@ fn bad_migration(_state: &TableState) -> Result<MigrationStep> {
 }
 
 #[tokio::test]
+#[serial]
 async fn two_migrations_with_the_same_name_should_be_an_error() {
     let client = get_conn().await;
     let client = &client;
@@ -432,6 +433,7 @@ fn add_index_with_include_column(_state: &TableState) -> Result<MigrationStep> {
 }
 
 #[tokio::test]
+#[serial]
 async fn should_be_able_to_add_indexes_to_table() {
     let client = get_conn().await;
     let client = &client;
@@ -456,6 +458,7 @@ fn create_table_with_default(_state: &TableState) -> Result<MigrationStep> {
 }
 
 #[tokio::test]
+#[serial]
 async fn should_be_able_to_create_table_with_default() {
     let client = get_conn().await;
     let client = &client;
@@ -481,6 +484,7 @@ fn add_col_with_default_to_table(state: &TableState) -> Result<MigrationStep> {
 }
 
 #[tokio::test]
+#[serial]
 async fn should_be_able_add_column_with_default_values() {
     let client = get_conn().await;
     let client = &client;

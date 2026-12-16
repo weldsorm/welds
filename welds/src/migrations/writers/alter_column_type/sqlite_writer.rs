@@ -101,16 +101,17 @@ fn new_columns(
     new_ty: &str,
     nullable: bool,
 ) -> Vec<Col> {
+    // NOTE: old_columns has already applied the rename, match on the new name
     let mut list = old_columns(table, col, new_name);
 
     list.drain(..)
         .map(|c| {
-            if c.name != col {
+            if c.name != new_name {
                 return c;
             }
             // build the updated version of the column
             Col {
-                name: col.to_string(),
+                name: new_name.to_string(),
                 ty: new_ty.to_string(),
                 nullable,
                 primary_key: c.primary_key,

@@ -1,6 +1,8 @@
 use crate::Syntax;
 use crate::detect::TableDef;
 use crate::migrations::MigrationWriter;
+use crate::migrations::SchemaModel;
+use crate::migrations::schema_model::sanitize_column;
 use crate::migrations::types::Type;
 use crate::migrations::utils::find_column_or_unwrap;
 use crate::migrations::writers::add_column;
@@ -62,6 +64,55 @@ impl Change {
 }
 
 impl MigrationWriter for Change {
+    fn apply_to_schema(&self, schema: &mut SchemaModel) -> bool {
+        let syntax = schema.syntax();
+        let tabledef = match &self.tabledef {
+            Some(x) => x,
+            None => return true,
+        };
+        let col = match tabledef
+            .columns()
+            .iter()
+            .find(|c| c.name() == self.column_name)
+        {
+            Some(c) => c,
+            // up_sql will fail for the missing column. Nothing to model
+            None => return true,
+        };
+
+        // mirror the logic in up_sql
+        let nullable = self.set_null.unwrap_or(col.null());
+        let null_changed = self.set_null.is_some() && col.null() != nullable;
+        let new_db_type = self.new_ty.as_ref().map(|t| t.db_type(syntax));
+        let type_changed = new_db_type
+            .as_ref()
+            .map(|t| t != col.ty())
+            .unwrap_or_default();
+
+        let new_ty = match (&new_db_type, type_changed) {
+            (Some(t), true) => Some(schema.detected_type(t)),
+            _ => None,
+        };
+        let new_name = self.new_name.as_deref().map(sanitize_column);
+        let old_name = self.column_name.clone();
+        let alter = type_changed || null_changed;
+
+        schema.alter_columns(tabledef.ident(), |cols| {
+            if let Some(c) = cols.iter_mut().find(|c| c.name == old_name) {
+                if let Some(new_name) = new_name {
+                    c.name = new_name;
+                }
+                if alter {
+                    c.null = nullable;
+                    if let Some(ty) = new_ty {
+                        c.ty = ty;
+                    }
+                }
+            }
+        });
+        true
+    }
+
     fn down_sql(&self, syntax: Syntax) -> Vec<String> {
         let tabledef = match &self.tabledef {
             Some(x) => x,
@@ -158,6 +209,14 @@ pub struct DropColumn {
 }
 
 impl MigrationWriter for DropColumn {
+    fn apply_to_schema(&self, schema: &mut SchemaModel) -> bool {
+        if let Some(tabledef) = &self.tabledef {
+            let name = sanitize_column(&self.column_name);
+            schema.alter_columns(tabledef.ident(), |cols| cols.retain(|c| c.name != name));
+        }
+        true
+    }
+
     fn up_sql(&self, syntax: Syntax) -> Vec<String> {
         let tabledef = match &self.tabledef {
             Some(x) => x,

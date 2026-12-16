@@ -1,9 +1,17 @@
 use crate::Syntax;
 use crate::detect::TableDef;
 use crate::migrations::MigrationWriter;
+use crate::migrations::SchemaModel;
 use crate::migrations::writers;
 
 impl MigrationWriter for Drop {
+    fn apply_to_schema(&self, schema: &mut SchemaModel) -> bool {
+        if let Some(tabledef) = &self.tabledef {
+            schema.drop_table(tabledef.ident());
+        }
+        true
+    }
+
     fn down_sql(&self, syntax: Syntax) -> Vec<String> {
         let tabledef = match &self.tabledef {
             Some(x) => x,

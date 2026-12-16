@@ -11,3 +11,4 @@ pub use crate::migrations::down_last;
 pub use crate::migrations::tablemod::change_table;
 pub use crate::migrations::types::{Index, OnDelete, Type};
 pub use crate::migrations::up;
+pub use crate::migrations::{dump, dump_pending, dump_step};

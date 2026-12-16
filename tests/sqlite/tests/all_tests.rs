@@ -15,6 +15,7 @@ pub mod extra_types;
 pub mod group_by;
 pub mod ignores;
 pub mod includes;
+pub mod migration_dump;
 pub mod migrations;
 pub mod select_col;
 pub mod streams;

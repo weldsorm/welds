@@ -1,6 +1,7 @@
 use super::types::{Index, OnDelete, Type};
 use crate::Syntax;
 use crate::migrations::MigrationWriter;
+use crate::migrations::SchemaModel;
 use crate::migrations::writers;
 use crate::migrations::writers::default_value::DefaultValue;
 use crate::model_traits::TableIdent;
@@ -13,6 +14,27 @@ impl MigrationWriter for TableBuilder {
 
     fn up_sql(&self, syntax: Syntax) -> Vec<String> {
         writers::create_table::from_builder(syntax, self)
+    }
+
+    fn apply_to_schema(&self, schema: &mut SchemaModel) -> bool {
+        let syntax = schema.syntax();
+        let pks = self.primary_keys();
+        // a single primary key is written using its ID type (SERIAL, ...)
+        let single_pk = pks.len() <= 1;
+        let mut columns = Vec::default();
+        for pk in &pks {
+            let ty = match single_pk {
+                true => pk.ty.db_id_type(syntax),
+                false => pk.ty.db_type(syntax),
+            };
+            columns.push(schema.column(&pk.name, &ty, false, true));
+        }
+        for col in &self.columns {
+            let ty = col.ty.db_type(syntax);
+            columns.push(schema.column(&col.name, &ty, col.nullable, false));
+        }
+        schema.add_table(&self.ident, columns);
+        true
     }
 }
 

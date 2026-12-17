@@ -26,6 +26,10 @@ mod steps;
 pub use steps::Steps;
 mod indexes;
 pub use indexes::create_index;
+mod dump;
+pub use dump::{dump, dump_pending, dump_step};
+mod schema_model;
+pub use schema_model::SchemaModel;
 
 pub type MigrationFn = fn(state: &TableState) -> Result<MigrationStep>;
 
@@ -205,12 +209,24 @@ async fn get_state(client: &dyn Client) -> Result<TableState> {
 }
 
 /// The current state/schema of all tables/views in the database
+#[derive(Clone)]
 pub struct TableState(pub(crate) Vec<TableDef>);
 
 /// Implementers of this Trait are able to write the SQL for migrations
 pub trait MigrationWriter {
     fn up_sql(&self, syntax: Syntax) -> Vec<String>;
     fn down_sql(&self, syntax: Syntax) -> Vec<String>;
+
+    /// Applies the changes this migration makes to an in-memory model of the schema.
+    ///
+    /// Used when dumping migrations as SQL, so later migrations can be built from the
+    /// schema as it will be after this one runs, without running any SQL.
+    ///
+    /// Returns false if the changes can not be modeled (the default). welds then falls back to
+    /// running the migration inside a transaction that is rolled back.
+    fn apply_to_schema(&self, _schema: &mut SchemaModel) -> bool {
+        false
+    }
 }
 
 /// Once migration step.

@@ -1,6 +1,8 @@
 use crate::Syntax;
 use crate::detect::TableDef;
 use crate::migrations::MigrationWriter;
+use crate::migrations::SchemaModel;
+use crate::migrations::schema_model::sanitize_column;
 use crate::migrations::types::Type;
 use crate::migrations::writers::add_column;
 use crate::migrations::writers::default_value::DefaultValue;
@@ -47,6 +49,19 @@ impl AddColumn {
 }
 
 impl MigrationWriter for AddColumn {
+    fn apply_to_schema(&self, schema: &mut SchemaModel) -> bool {
+        // no table, no SQL. nothing changes
+        let tabledef = match &self.tabledef {
+            Some(x) => x,
+            None => return true,
+        };
+        let name = sanitize_column(&self.name);
+        let ty = self.ty.db_type(schema.syntax());
+        let column = schema.column(&name, &ty, self.null, false);
+        schema.alter_columns(tabledef.ident(), |cols| cols.push(column));
+        true
+    }
+
     fn up_sql(&self, syntax: Syntax) -> Vec<String> {
         let tabledef = match &self.tabledef {
             Some(x) => x,

@@ -96,3 +96,14 @@ fn should_should_recreate_a_dropped_column() {
     let expected_down = r#"ALTER TABLE s2.cars ADD COLUMN name VARCHAR(255) NOT NULL"#;
     assert_eq!(sql, expected_down);
 }
+
+#[test]
+fn sqlite_rename_and_null_should_keep_the_null_change() {
+    // renaming and changing a column in the same step rebuilds the table on sqlite.
+    // the rebuilt table must have the renamed column with the new null-ability
+    let table = mock_table(Syntax::Sqlite);
+    let m = table.change("name").rename("name2").null();
+    let sql = MigrationWriter::up_sql(&m, Syntax::Sqlite).join("; ");
+    assert!(sql.contains(r#""name2" TEXT NULL"#), "{sql}");
+    assert!(!sql.contains(r#""name2" TEXT NOT NULL"#), "{sql}");
+}

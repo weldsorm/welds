@@ -2,6 +2,7 @@ use welds_connections::Syntax;
 
 // builder pattern style create index
 use crate::migrations::MigrationWriter;
+use crate::migrations::SchemaModel;
 use crate::model_traits::TableIdent;
 use crate::writers::{ColumnWriter, TableWriter};
 
@@ -130,6 +131,11 @@ impl CreateIndexWithTableColumn {
 }
 
 impl MigrationWriter for CreateIndexWithTableColumn {
+    /// Indexes are not part of the schema model. Nothing changes
+    fn apply_to_schema(&self, _schema: &mut SchemaModel) -> bool {
+        true
+    }
+
     fn up_sql(&self, syntax: welds_connections::Syntax) -> Vec<String> {
         let ident = TableIdent::parse(&self.table);
         let tablename: String = TableWriter::new(syntax).write(&ident);

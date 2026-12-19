@@ -56,5 +56,5 @@ select table_name, table_schema, 'view' as ty  from information_schema.tables
 where TABLE_TYPE like 'VIEW'
 AND table_schema != 'sys' AND table_schema != 'performance_schema' AND table_schema != 'information_schema' 
 ) tv
-JOIN INFORMATION_SCHEMA.COLUMNS col on col.table_name = tv.table_name AND col.table_schema = col.table_schema
+JOIN INFORMATION_SCHEMA.COLUMNS col on col.table_name = tv.table_name AND col.table_schema = tv.table_schema
 ORDER BY tv.table_schema, tv.table_name, is_primary_key desc, col.column_name

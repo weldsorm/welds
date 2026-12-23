@@ -4,7 +4,9 @@
 //! Every dumped migration also includes the `INSERT` that records the step in the
 //! welds migration log (`_welds_migrations`), so the database ends up in exactly the
 //! same state as if `migrations::up` had been used. When the dump contains the first
-//! migration in the list, the SQL to create the migration log table is included too.
+//! migration in the list, the SQL to create the migration log table is included too, unless
+//! the table already exists. (`migrations::up` creates it before running any migrations, so
+//! it is still there after the first migration fails)
 //!
 //! Nothing is persisted while dumping. Some migrations (ones using `change_table`) are
 //! built from the current schema of the database, so to produce correct SQL for a
@@ -42,7 +44,8 @@ const MIGRATION_TABLE: &str = "_welds_migrations";
 ///
 /// The SQL includes recording the migration in the migration log.
 /// If the migration is the first one in the list, the SQL to create the
-/// migration log table is included as well.
+/// migration log table is included as well. It is left out if the migration
+/// is still pending and the table already exists.
 ///
 /// Nothing is written to the database.
 #[maybe_async::maybe_async]
@@ -67,7 +70,7 @@ pub async fn dump(
 ///
 /// Each migration includes recording itself in the migration log.
 /// If the first migration in the list is pending, the SQL to create the
-/// migration log table is included as well.
+/// migration log table is included as well, unless the table already exists.
 ///
 /// Returns an empty string if there is nothing to migrate.
 /// Nothing is written to the database.
@@ -151,9 +154,13 @@ async fn dump_in_trans(
     let syntax = trans.syntax();
     let mut state = get_state(trans).await?;
 
+    // `up` creates the migration log table before it runs any migrations. If the first
+    // migration failed, the table is already there and must not be created again.
+    let mut create_log_table = !has_migration_table(&state);
+
     // what has already been applied to this database: name => log id
     let mut applied: HashMap<String, i64> = HashMap::new();
-    if has_migration_table(&state) {
+    if !create_log_table {
         let logs = MigrationLog::all()
             .order_by_desc(|x| x.id)
             .run(trans)
@@ -169,6 +176,8 @@ async fn dump_in_trans(
             if let Some((target_id, _, _)) = logs.iter().find(|(_, n, _)| n == name) {
                 let target_id = *target_id;
                 ensure_can_simulate(syntax, name, name, true)?;
+                // Dumping what originally ran, that included creating the log table
+                create_log_table = true;
                 // logs are newest first, same order as down_last would roll them back
                 for (_, _, rollback_sql) in logs.iter().filter(|(id, _, _)| *id >= target_id) {
                     for sql in split_sql_commands(rollback_sql) {
@@ -206,16 +215,16 @@ async fn dump_in_trans(
         }
         seen.insert(step.name.to_string());
 
-        let is_first = index == 0;
+        let include_log_table = index == 0 && create_log_table;
         let is_applied = applied.contains_key(step.name);
 
         match target {
             Target::Named(name) if step.name == *name => {
-                dumped.push(dump_step(syntax, &step, is_first));
+                dumped.push(dump_step(syntax, &step, include_log_table));
                 return Ok(dumped);
             }
             Target::Pending if !is_applied => {
-                dumped.push(dump_step(syntax, &step, is_first));
+                dumped.push(dump_step(syntax, &step, include_log_table));
             }
             _ => {}
         }

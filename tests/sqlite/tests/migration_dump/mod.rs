@@ -192,6 +192,47 @@ fn dumping_an_applied_migration_should_match_the_original() {
     })
 }
 
+#[test]
+fn dumping_an_applied_first_migration_should_match_the_original() {
+    async_std::task::block_on(async {
+        let client = get_conn().await;
+        let before = dump(&client, &ALL, "dump_create_people").await.unwrap();
+        assert!(before.contains("CREATE TABLE _welds_migrations"));
+        up(&client, &ALL).await.unwrap();
+        let after = dump(&client, &ALL, "dump_create_people").await.unwrap();
+        assert_eq!(before, after);
+    })
+}
+
+#[test]
+fn dump_after_the_first_migration_failed_should_apply_cleanly() {
+    async_std::task::block_on(async {
+        let client = get_conn().await;
+
+        // make the first migration fail. up still creates the migration log table
+        client
+            .execute("CREATE TABLE dump_people (id INT)", &[])
+            .await
+            .unwrap();
+        assert!(up(&client, &ALL).await.is_err());
+        client.execute("DROP TABLE dump_people", &[]).await.unwrap();
+        assert_eq!(log_count(&client).await, 0);
+
+        let first = dump(&client, &ALL, "dump_create_people").await.unwrap();
+        assert!(!first.contains("CREATE TABLE _welds_migrations"), "{first}");
+
+        let script = dump_pending(&client, &ALL).await.unwrap();
+        assert!(
+            !script.contains("CREATE TABLE _welds_migrations"),
+            "{script}"
+        );
+        run_script(&client, &script).await;
+
+        assert_eq!(log_count(&client).await, 4);
+        assert_eq!(dump_pending(&client, &ALL).await.unwrap(), "");
+    })
+}
+
 /************************************************
 * The SQL written from the in-memory schema model must match the SQL
 * written from the real database schema.

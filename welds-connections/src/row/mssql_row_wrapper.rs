@@ -23,13 +23,13 @@ impl Cell {
 
 impl MssqlRowWrapper {
     pub(crate) fn new(row: MssqlRow) -> MssqlRowWrapper {
-        let mut columns = row.columns().to_vec();
+        let columns = row.columns().to_vec();
         let datas = row.into_iter();
         let cells: Vec<Cell> = datas
-            .zip(columns.drain(..))
+            .zip(columns)
             .map(|(data, column)| Cell {
                 data,
-                column: column.clone(),
+                column,
             })
             .collect();
         Self { cells }

@@ -29,7 +29,7 @@ impl MssqlRowWrapper {
             .zip(columns.drain(..))
             .map(|(data, column)| Cell {
                 data,
-                column: column.clone(),
+                column,
             })
             .collect();
         Self { cells }
